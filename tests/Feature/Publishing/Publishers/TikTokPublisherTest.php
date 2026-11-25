@@ -151,6 +151,7 @@ test('it maps tiktok error codes to the matching exception', function (string $c
 })->with([
     'invalid token' => ['access_token_invalid', 401, SocialAccountNeedsReconnectionException::class, null],
     'too many drafts' => ['spam_risk_too_many_pending_share', 403, PublishingFailedException::class, 'Too many TikTok drafts are waiting in the inbox. Post or delete some in the TikTok app, then retry.'],
+    'public account before the audit' => ['unaudited_client_can_only_post_to_private_accounts', 403, PublishingFailedException::class, 'Until TikTok approves ClipWide, direct posts only work on private TikTok accounts.'],
 ]);
 
 test('it returns the creator info the composer shows before a direct post', function () {

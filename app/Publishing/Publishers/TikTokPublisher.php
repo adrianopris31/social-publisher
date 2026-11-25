@@ -224,6 +224,7 @@ class TikTokPublisher implements Publisher
         $message = match ($code) {
             'spam_risk_too_many_pending_share' => 'Too many TikTok drafts are waiting in the inbox. Post or delete some in the TikTok app, then retry.',
             'spam_risk_too_many_posts' => 'This TikTok account reached its daily posting limit. Try again tomorrow.',
+            'unaudited_client_can_only_post_to_private_accounts' => 'Until TikTok approves ClipWide, direct posts only work on private TikTok accounts. Set the account to private in the TikTok app (Settings and privacy → Privacy), then retry.',
             default => (string) $response->json('error.message', 'TikTok rejected the upload.'),
         };
 
