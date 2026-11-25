@@ -93,6 +93,8 @@ type Props = {
     selectedVideoId: number | null;
     /** Set when editing a scheduled post. */
     post: EditablePost | null;
+    /** Set when the edit was opened from the calendar, so saving goes back there. */
+    returnTo?: 'calendar' | null;
 };
 
 type EditablePost = {
@@ -150,6 +152,7 @@ export default function CreatePost({
     captionTemplates,
     selectedVideoId,
     post,
+    returnTo,
 }: Props) {
     const initialVideoId =
         videos.find((video) => video.id === selectedVideoId)?.id ??
@@ -237,7 +240,12 @@ export default function CreatePost({
         }));
 
         if (post) {
-            form.put(update.url(post.id));
+            form.put(
+                update.url(
+                    post.id,
+                    returnTo ? { query: { return_to: returnTo } } : undefined,
+                ),
+            );
         } else {
             form.post(store.url());
         }

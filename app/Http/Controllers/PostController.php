@@ -82,7 +82,7 @@ class PostController extends Controller
             return $post;
         });
 
-        return $this->dispatchOrSchedule($post, $dispatchPost);
+        return $this->dispatchOrSchedule($request, $post, $dispatchPost);
     }
 
     /**
@@ -93,7 +93,7 @@ class PostController extends Controller
         if ($post->dispatched_at !== null) {
             Inertia::flash('toast', ['type' => 'error', 'message' => __('This post already started publishing and can no longer be edited.')]);
 
-            return to_route('posts.index');
+            return $this->redirectToPosts($request, $post);
         }
 
         $post->load('publications');
@@ -101,6 +101,7 @@ class PostController extends Controller
         return Inertia::render('posts/create', [
             ...$this->composerProps($request->user()),
             'selectedVideoId' => $post->video_id,
+            'returnTo' => $this->returnsToCalendar($request) ? 'calendar' : null,
             'post' => [
                 'id' => $post->id,
                 'video_id' => $post->video_id,
@@ -144,16 +145,16 @@ class PostController extends Controller
         if (! $updated) {
             Inertia::flash('toast', ['type' => 'error', 'message' => __('This post already started publishing and can no longer be edited.')]);
 
-            return to_route('posts.index');
+            return $this->redirectToPosts($request, $post);
         }
 
-        return $this->dispatchOrSchedule($post->refresh(), $dispatchPost);
+        return $this->dispatchOrSchedule($request, $post->refresh(), $dispatchPost);
     }
 
     /**
      * Delete the post from the app. Videos already published stay on the platforms.
      */
-    public function destroy(Post $post): RedirectResponse
+    public function destroy(Request $request, Post $post): RedirectResponse
     {
         $isBusy = $post->publications()
             ->whereIn('status', [PublicationStatus::Uploading, PublicationStatus::Processing])
@@ -169,7 +170,7 @@ class PostController extends Controller
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Post deleted.')]);
 
-        return to_route('posts.index');
+        return $this->redirectToPosts($request, $post);
     }
 
     /**
@@ -246,7 +247,7 @@ class PostController extends Controller
         }
     }
 
-    private function dispatchOrSchedule(Post $post, DispatchPost $dispatchPost): RedirectResponse
+    private function dispatchOrSchedule(Request $request, Post $post, DispatchPost $dispatchPost): RedirectResponse
     {
         if ($post->publish_at === null) {
             $dispatchPost->handle($post);
@@ -257,7 +258,27 @@ class PostController extends Controller
 
         Inertia::flash('toast', ['type' => 'success', 'message' => $message]);
 
-        return to_route('posts.index');
+        return $this->redirectToPosts($request, $post);
+    }
+
+    /**
+     * Send the user back to the calendar month of the post when they came from the calendar, else to the list.
+     */
+    private function redirectToPosts(Request $request, Post $post): RedirectResponse
+    {
+        if (! $this->returnsToCalendar($request)) {
+            return to_route('posts.index');
+        }
+
+        // Same date the calendar places the post on: the publish date, or the creation date when published right away.
+        $date = $post->publish_at ?? $post->created_at ?? now();
+
+        return to_route('posts.calendar', ['month' => $date->format('Y-m')]);
+    }
+
+    private function returnsToCalendar(Request $request): bool
+    {
+        return $request->input('return_to') === 'calendar';
     }
 
     /**

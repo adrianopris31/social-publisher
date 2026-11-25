@@ -482,6 +482,23 @@ describe('edit and update', function () {
         Queue::assertNothingPushed();
     });
 
+    test('it goes back to the calendar month of the post when the edit came from the calendar', function () {
+        $user = User::factory()->create();
+        $post = Post::factory()->for($user)->scheduled()->create();
+
+        $this->actingAs($user)
+            ->get(route('posts.edit', ['post' => $post, 'return_to' => 'calendar']))
+            ->assertInertia(fn (Assert $page) => $page->where('returnTo', 'calendar'));
+
+        $this->actingAs($user)
+            ->put(route('posts.update', ['post' => $post, 'return_to' => 'calendar']), [
+                'video_id' => readyVideo($user)->id,
+                'publish_at' => '2031-03-10T12:00:00Z',
+                'publications' => [['social_account_id' => composerAccount($user, Platform::Facebook)->id]],
+            ])
+            ->assertRedirect(route('posts.calendar', ['month' => '2031-03']));
+    });
+
     test('it publishes right away when the schedule is removed', function () {
         $user = User::factory()->create();
         $post = Post::factory()->for($user)->scheduled()->create();
@@ -545,6 +562,16 @@ describe('destroy', function () {
         $this->actingAs($post->user)
             ->delete(route('posts.destroy', $post))
             ->assertRedirect(route('posts.index'));
+
+        $this->assertModelMissing($post);
+    });
+
+    test('it goes back to the calendar month of the post when deleted from the calendar', function () {
+        $post = Post::factory()->scheduled()->create(['publish_at' => '2031-05-20 09:00:00']);
+
+        $this->actingAs($post->user)
+            ->delete(route('posts.destroy', ['post' => $post, 'return_to' => 'calendar']))
+            ->assertRedirect(route('posts.calendar', ['month' => '2031-05']));
 
         $this->assertModelMissing($post);
     });

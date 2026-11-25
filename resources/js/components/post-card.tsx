@@ -35,7 +35,19 @@ import {
 } from '@/lib/platforms';
 import type { Post, Publication } from '@/types';
 
-export function PostCard({ post }: { post: Post }) {
+/** Where edit and delete send the user afterwards; the list unless set. */
+type ReturnTo = 'calendar';
+
+export function PostCard({
+    post,
+    returnTo,
+}: {
+    post: Post;
+    returnTo?: ReturnTo;
+}) {
+    const returnQuery = returnTo
+        ? { query: { return_to: returnTo } }
+        : undefined;
     const isScheduled = post.dispatched_at === null && post.publish_at !== null;
     const isBusy = post.publications.some(
         (publication) =>
@@ -76,7 +88,12 @@ export function PostCard({ post }: { post: Post }) {
                         <Tooltip>
                             <TooltipTrigger asChild>
                                 <Button asChild variant="ghost" size="icon">
-                                    <Link href={PostController.edit(post.id)}>
+                                    <Link
+                                        href={PostController.edit(
+                                            post.id,
+                                            returnQuery,
+                                        )}
+                                    >
                                         <Pencil />
                                         <span className="sr-only">
                                             Edit post
@@ -91,6 +108,7 @@ export function PostCard({ post }: { post: Post }) {
                         post={post}
                         isBusy={isBusy}
                         isScheduled={isScheduled}
+                        returnQuery={returnQuery}
                     />
                 </div>
             </CardHeader>
@@ -201,10 +219,12 @@ function DeletePostDialog({
     post,
     isBusy,
     isScheduled,
+    returnQuery,
 }: {
     post: Post;
     isBusy: boolean;
     isScheduled: boolean;
+    returnQuery?: { query: { return_to: ReturnTo } };
 }) {
     return (
         <Dialog>
@@ -239,7 +259,7 @@ function DeletePostDialog({
                 </DialogDescription>
 
                 <Form
-                    {...PostController.destroy.form(post.id)}
+                    {...PostController.destroy.form(post.id, returnQuery)}
                     options={{ preserveScroll: true }}
                 >
                     {({ processing }) => (

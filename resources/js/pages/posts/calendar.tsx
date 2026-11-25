@@ -234,7 +234,7 @@ export default function PostsCalendar({ month, posts }: Props) {
                                     }
                                 />
                             )}
-                            <PostCard post={selectedPost} />
+                            <PostCard post={selectedPost} returnTo="calendar" />
                         </div>
                     )}
                 </DialogContent>
