@@ -30,17 +30,17 @@ Built for individual creators: every user owns their own videos, posts and conne
 
 ## What it does
 
-| Area | Features |
-|---|---|
-| **Video library** | Direct browser → Cloudflare R2 upload (presigned URL, never through PHP), max 500 MB. Automatic ffprobe check (codec, vertical 9:16, 3–180 s). Automatic transcoding to H.264/AAC MP4 when needed. Videos are reusable across posts. |
+| Area                   | Features                                                                                                                                                                                                                                                                                                                                                                         |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Video library**      | Direct browser → Cloudflare R2 upload (presigned URL, never through PHP), max 500 MB. Automatic ffprobe check (codec, vertical 9:16, 3–180 s). Automatic transcoding to H.264/AAC MP4 when needed. Videos are reusable across posts.                                                                                                                                             |
 | **Connected accounts** | OAuth for YouTube (Google), TikTok, Facebook Pages + Instagram professional accounts (one Facebook Login), Instagram professional accounts without a Page (Instagram Login), Threads, LinkedIn. Tokens are stored encrypted and refreshed automatically. Expired or revoked access shows a **Reconnect** button. Disconnecting revokes the token where the platform supports it. |
-| **Composer** | Pick a ready video, pick target accounts, write one caption plus per-platform overrides (YouTube title, per-platform length limits). TikTok inbox or direct post (with the full audit UX). Publish now or schedule with a timezone. |
-| **Limits** | Per-account daily caps (rolling 24 h) checked in the composer, so posts are refused up front instead of failing on the platform. Per-platform duration and caption limits. |
-| **Publishing** | One queued job per target account, so one failure never blocks the others. Retries with backoff, status polling while the platform processes the video, clear error messages, manual **Retry**. |
-| **Posts** | List with per-platform status badges and links to the live post, live polling while anything is in progress, edit/reschedule/delete until the post is dispatched. |
-| **Dashboard** | Counts (videos, scheduled, published, failed) and recent posts. |
-| **Legal pages** | `/privacy` and `/terms` (needed by every platform review). |
-| **Ops** | Laravel Horizon at `/horizon` (restricted to `HORIZON_ADMIN_EMAILS`), scheduler for due posts. |
+| **Composer**           | Pick a ready video, pick target accounts, write one caption plus per-platform overrides (YouTube title, per-platform length limits). TikTok inbox or direct post (with the full audit UX). Publish now or schedule with a timezone.                                                                                                                                              |
+| **Limits**             | Per-account daily caps (rolling 24 h) checked in the composer, so posts are refused up front instead of failing on the platform. Per-platform duration and caption limits.                                                                                                                                                                                                       |
+| **Publishing**         | One queued job per target account, so one failure never blocks the others. Retries with backoff, status polling while the platform processes the video, clear error messages, manual **Retry**.                                                                                                                                                                                  |
+| **Posts**              | List with per-platform status badges and links to the live post, live polling while anything is in progress, edit/reschedule/delete until the post is dispatched.                                                                                                                                                                                                                |
+| **Dashboard**          | Counts (videos, scheduled, published, failed) and recent posts.                                                                                                                                                                                                                                                                                                                  |
+| **Legal pages**        | `/privacy` and `/terms` (needed by every platform review).                                                                                                                                                                                                                                                                                                                       |
+| **Ops**                | Laravel Horizon at `/horizon` (restricted to `HORIZON_ADMIN_EMAILS`), scheduler for due posts.                                                                                                                                                                                                                                                                                   |
 
 ---
 
@@ -77,6 +77,7 @@ Browser ──POST /videos─────────▶ Laravel  (creates Video
 ### 3. Composing a post
 
 `StorePostRequest` checks, per target account:
+
 - the account belongs to the user and does not need reconnection;
 - the video duration is within that platform's limit;
 - the caption is within that platform's limit;
@@ -94,20 +95,21 @@ This creates one `Post` (the publish intent) and one `Publication` per target ac
 ### 5. Publishing (queue `uploads`)
 
 For each publication, **`PublishPublication`**:
+
 1. checks that the account still exists and the video is ready and still in storage;
 2. refreshes the access token if needed (`EnsureFreshAccessToken`, under a per-account lock, because TikTok rotates refresh tokens);
 3. calls the platform publisher (`app/Publishing/Publishers/*`), which uploads the file or hands the platform a temporary URL;
 4. records the result:
-   - **published** → stores the external id and URL;
-   - **processing** → stores the platform's processing id and starts **`CheckPublicationStatus`**, which polls every 20 s for up to 2 h.
+    - **published** → stores the external id and URL;
+    - **processing** → stores the platform's processing id and starts **`CheckPublicationStatus`**, which polls every 20 s for up to 2 h.
 
 Retries: transient errors (5xx, rate limits) back off and retry. Permanent errors (`PublishingFailedException`) fail immediately with a readable message. Revoked or expired tokens mark the account **needs reconnection**.
 
 ### Statuses
 
-| Model | Statuses |
-|---|---|
-| Video | `pending` → `ready` / `rejected` |
+| Model       | Statuses                                                        |
+| ----------- | --------------------------------------------------------------- |
+| Video       | `pending` → `ready` / `rejected`                                |
 | Publication | `pending` → `uploading` → `processing` → `published` / `failed` |
 
 "Uploaded" is not "published": each platform is tracked separately.
@@ -116,14 +118,14 @@ Retries: transient errors (5xx, rate limits) back off and retry. Permanent error
 
 ## Platform details
 
-| Platform | Connect | How it publishes | Video | Caption | Daily cap (default) | Token |
-|---|---|---|---|---|---|---|
-| **YouTube Shorts** | Google OAuth (`youtube.upload`, `youtube.readonly`) | Resumable upload to `videos.insert`, then poll `uploadStatus` | ≤ 180 s | 5000 (+ title) | 6 (project quota: ~1600 units/upload of 10,000/day) | Refresh token |
-| **Instagram Reels** | Instagram Login, or Facebook Login → linked IG professional account | `REELS` container from URL → poll → `media_publish` | ≤ 900 s | 2200 | 50 | Instagram Login: 60 days, refreshed before publishing. Facebook Login: Page token, no expiry |
-| **Facebook Reels** | Facebook Login → Page | `video_reels` start → upload by `file_url` → finish → poll | ≤ 90 s | 5000 | 30 | Page token, no expiry |
-| **TikTok** | TikTok Login Kit (`user.info.basic`, `video.upload`, + `video.publish` for direct) | `FILE_UPLOAD` in 10 MB chunks; **inbox** (draft) or **direct** post; poll status | ≤ 600 s (or the creator's own max) | 2200 (direct only) | 5 | Rotating refresh token |
-| **Threads** | Threads OAuth (`threads_basic`, `threads_content_publish`) | Video container from URL → poll → publish | ≤ 300 s | 500 | 200 | Long-lived, refreshed |
-| **LinkedIn** | OpenID Connect (`openid`, `profile`, `w_member_social`) | Videos API initialize → PUT parts → finalize → poll → Posts API | ≤ 600 s | 3000 | 50 | 60 days, **no refresh** → reconnect |
+| Platform            | Connect                                                                            | How it publishes                                                                 | Video                              | Caption            | Daily cap (default)                                 | Token                                                                                        |
+| ------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ---------------------------------- | ------------------ | --------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| **YouTube Shorts**  | Google OAuth (`youtube.upload`, `youtube.readonly`)                                | Resumable upload to `videos.insert`, then poll `uploadStatus`                    | ≤ 180 s                            | 5000 (+ title)     | 6 (project quota: ~1600 units/upload of 10,000/day) | Refresh token                                                                                |
+| **Instagram Reels** | Instagram Login, or Facebook Login → linked IG professional account                | `REELS` container from URL → poll → `media_publish`                              | ≤ 900 s                            | 2200               | 50                                                  | Instagram Login: 60 days, refreshed before publishing. Facebook Login: Page token, no expiry |
+| **Facebook Reels**  | Facebook Login → Page                                                              | `video_reels` start → upload by `file_url` → finish → poll                       | ≤ 90 s                             | 5000               | 30                                                  | Page token, no expiry                                                                        |
+| **TikTok**          | TikTok Login Kit (`user.info.basic`, `video.upload`, + `video.publish` for direct) | `FILE_UPLOAD` in 10 MB chunks; **inbox** (draft) or **direct** post; poll status | ≤ 600 s (or the creator's own max) | 2200 (direct only) | 5                                                   | Rotating refresh token                                                                       |
+| **Threads**         | Threads OAuth (`threads_basic`, `threads_content_publish`)                         | Video container from URL → poll → publish                                        | ≤ 300 s                            | 500                | 200                                                 | Long-lived, refreshed                                                                        |
+| **LinkedIn**        | OpenID Connect (`openid`, `profile`, `w_member_social`)                            | Videos API initialize → PUT parts → finalize → poll → Posts API                  | ≤ 600 s                            | 3000               | 50                                                  | 60 days, **no refresh** → reconnect                                                          |
 
 ### TikTok: inbox vs direct post
 
@@ -159,15 +161,15 @@ The site is served by Herd at `https://social-publisher.test`. Do not run `php a
 
 ```json
 [
-  {
-    "AllowedOrigins": [
-      "https://social-publisher.test",
-      "https://<your-ngrok-domain>"
-    ],
-    "AllowedMethods": ["PUT", "GET", "HEAD"],
-    "AllowedHeaders": ["content-type"],
-    "MaxAgeSeconds": 3600
-  }
+    {
+        "AllowedOrigins": [
+            "https://social-publisher.test",
+            "https://<your-ngrok-domain>"
+        ],
+        "AllowedMethods": ["PUT", "GET", "HEAD"],
+        "AllowedHeaders": ["content-type"],
+        "MaxAgeSeconds": 3600
+    }
 ]
 ```
 
@@ -187,19 +189,19 @@ Set `APP_URL` and every `*_REDIRECT_URI` to the ngrok domain, and register the s
 
 ## Configuration reference
 
-| Key | Purpose |
-|---|---|
-| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_ENDPOINT` | Cloudflare R2 storage (`r2` disk) |
-| `QUEUE_CONNECTION=redis`, `REDIS_QUEUE_RETRY_AFTER=960` | Must exceed the longest job timeout (900 s upload) |
-| `HORIZON_ADMIN_EMAILS` | Comma-separated emails allowed to open `/horizon` outside `local` |
-| `GOOGLE_CLIENT_ID/SECRET/REDIRECT_URI` | YouTube |
-| `TIKTOK_CLIENT_ID/SECRET/REDIRECT_URI` | TikTok |
-| `TIKTOK_DIRECT_POST` | `true` asks for `video.publish` and enables direct post in the composer |
-| `FACEBOOK_CLIENT_ID/SECRET/REDIRECT_URI`, `FACEBOOK_GRAPH_VERSION` | Facebook Pages + Instagram |
-| `INSTAGRAM_CLIENT_ID/SECRET/REDIRECT_URI` | Instagram Login (no Facebook Page) |
-| `THREADS_CLIENT_ID/SECRET/REDIRECT_URI` | Threads |
-| `LINKEDIN_CLIENT_ID/SECRET/REDIRECT_URI`, `LINKEDIN_API_VERSION` | LinkedIn (`YYYYMM` version header) |
-| `PUBLISHING_LIMIT_<PLATFORM>` | Override the daily caps in `config/publishing.php` |
+| Key                                                                    | Purpose                                                                 |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_ENDPOINT` | Cloudflare R2 storage (`r2` disk)                                       |
+| `QUEUE_CONNECTION=redis`, `REDIS_QUEUE_RETRY_AFTER=960`                | Must exceed the longest job timeout (900 s upload)                      |
+| `HORIZON_ADMIN_EMAILS`                                                 | Comma-separated emails allowed to open `/horizon` outside `local`       |
+| `GOOGLE_CLIENT_ID/SECRET/REDIRECT_URI`                                 | YouTube                                                                 |
+| `TIKTOK_CLIENT_ID/SECRET/REDIRECT_URI`                                 | TikTok                                                                  |
+| `TIKTOK_DIRECT_POST`                                                   | `true` asks for `video.publish` and enables direct post in the composer |
+| `FACEBOOK_CLIENT_ID/SECRET/REDIRECT_URI`, `FACEBOOK_GRAPH_VERSION`     | Facebook Pages + Instagram                                              |
+| `INSTAGRAM_CLIENT_ID/SECRET/REDIRECT_URI`                              | Instagram Login (no Facebook Page)                                      |
+| `THREADS_CLIENT_ID/SECRET/REDIRECT_URI`                                | Threads                                                                 |
+| `LINKEDIN_CLIENT_ID/SECRET/REDIRECT_URI`, `LINKEDIN_API_VERSION`       | LinkedIn (`YYYYMM` version header)                                      |
+| `PUBLISHING_LIMIT_<PLATFORM>`                                          | Override the daily caps in `config/publishing.php`                      |
 
 After changing `.env`, run `php artisan config:clear` and restart `composer dev`. Horizon workers keep old config and code in memory.
 
@@ -210,12 +212,14 @@ After changing `.env`, run `php artisan config:clear` and restart `composer dev`
 Redirect URI pattern: `https://<public-domain>/auth/<provider>/callback`.
 
 ### YouTube (Google Cloud)
+
 1. Create a project and enable **YouTube Data API v3**.
 2. OAuth consent screen: External, add the scopes `youtube.upload` and `youtube.readonly`, and add yourself as a **test user**.
 3. Credentials → OAuth client (Web), redirect `/auth/google/callback`.
 4. Testing mode: refresh tokens expire after **7 days** and uploads are forced to **private**.
 
 ### TikTok (developers.tiktok.com)
+
 1. Create an app and add the products **Login Kit** and **Content Posting API**.
 2. Scopes: `user.info.basic`, `video.upload`. For direct post, enable **Direct Post** and add `video.publish`.
 3. Redirect URI `/auth/tiktok/callback` (HTTPS). Verify the domain/URL prefix if TikTok asks.
@@ -230,16 +234,19 @@ Redirect URI pattern: `https://<public-domain>/auth/<provider>/callback`.
 4. In development, add the Business or Creator account as an Instagram Tester and accept the invitation in Instagram.
 
 ### Facebook + Instagram (developers.facebook.com)
+
 1. Create a **Business** app and add **Facebook Login for Business** (or Facebook Login) with redirect `/auth/facebook/callback`.
 2. Permissions: `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `business_management`, `instagram_basic`, `instagram_content_publish`.
 3. The Instagram account must be **Professional** (Business or Creator) and **linked to a Facebook Page** you manage.
 4. In development mode, only users with a role on the app (admin/developer/tester) can connect.
 
 ### Threads (Meta app with the Threads use case)
+
 1. Add the **Access the Threads API** use case, with permissions `threads_basic` and `threads_content_publish`.
 2. Redirect `/auth/threads/callback`. Add your Threads profile as a **Threads tester** and accept the invite in Threads (Settings → Account → Website permissions).
 
 ### LinkedIn (linkedin.com/developers)
+
 1. Create an app linked to a LinkedIn Page (required by LinkedIn).
 2. Products: **Sign In with LinkedIn using OpenID Connect** and **Share on LinkedIn** (self-serve).
 3. Auth → redirect `/auth/linkedin/callback`.
@@ -252,6 +259,7 @@ Redirect URI pattern: `https://<public-domain>/auth/<provider>/callback`.
 Everything works for **you** (as app admin/tester) without reviews. To let **other people** use the app, or to publish **publicly** on some platforms, you need the steps below. Requirements change often, so check each platform's current docs before submitting.
 
 ### Common prerequisites (all platforms)
+
 - [ ] Production **HTTPS domain** you own (no ngrok), with `APP_URL` and every redirect URI updated in all developer apps.
 - [ ] Public **Privacy Policy** (`/privacy`) and **Terms** (`/terms`) with a real contact email (replace `CONTACT_EMAIL` in `resources/js/components/legal-page.tsx`), describing what data is read, stored and deleted, and how to request deletion.
 - [ ] App icon, name and description consistent across platforms.
@@ -260,40 +268,46 @@ Everything works for **you** (as app admin/tester) without reviews. To let **oth
 - [ ] Production: queues on Horizon under a process manager (Supervisor), a scheduler cron (`* * * * * php artisan schedule:run`), FFmpeg installed, R2 production bucket + CORS for the production domain, mail configured.
 
 ### YouTube / Google
-| Step | What | How to verify |
-|---|---|---|
-| 1 | **OAuth app verification** (sensitive scope `youtube.upload`): verified domain in Search Console, privacy policy, demo video, scope justification | Google Cloud → OAuth consent screen shows "Verified"; the "unverified app" warning disappears |
-| 2 | Switch the publishing status from Testing to **In production** | Refresh tokens no longer expire after 7 days |
-| 3 | **YouTube API Services audit** (compliance audit form) so uploads are no longer locked to private | A test upload with privacy *public* stays public. Before the audit it is forced to private |
-| 4 | Optional quota increase (the default 10,000 units/day ≈ 6 uploads) | Google Cloud → APIs → YouTube Data API → Quotas |
+
+| Step | What                                                                                                                                              | How to verify                                                                                 |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| 1    | **OAuth app verification** (sensitive scope `youtube.upload`): verified domain in Search Console, privacy policy, demo video, scope justification | Google Cloud → OAuth consent screen shows "Verified"; the "unverified app" warning disappears |
+| 2    | Switch the publishing status from Testing to **In production**                                                                                    | Refresh tokens no longer expire after 7 days                                                  |
+| 3    | **YouTube API Services audit** (compliance audit form) so uploads are no longer locked to private                                                 | A test upload with privacy _public_ stays public. Before the audit it is forced to private    |
+| 4    | Optional quota increase (the default 10,000 units/day ≈ 6 uploads)                                                                                | Google Cloud → APIs → YouTube Data API → Quotas                                               |
 
 ### TikTok
-| Step | What | How to verify |
-|---|---|---|
-| 1 | Submit the app for **review** (Login Kit + Content Posting API) with the demo video, privacy policy and terms | Developer portal → app status *Live* (production keys available) |
-| 2 | **Direct Post audit**: TikTok checks the composer UX (nickname, privacy without a default, toggles, disclosure, consent) in the demo video. It is all implemented | After approval, `creator_info` returns more privacy options than `SELF_ONLY` and public posts succeed |
-| 3 | Without the audit, use inbox mode (`TIKTOK_DIRECT_POST=false`) | The draft arrives in the TikTok inbox |
+
+| Step | What                                                                                                                                                              | How to verify                                                                                         |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| 1    | Submit the app for **review** (Login Kit + Content Posting API) with the demo video, privacy policy and terms                                                     | Developer portal → app status _Live_ (production keys available)                                      |
+| 2    | **Direct Post audit**: TikTok checks the composer UX (nickname, privacy without a default, toggles, disclosure, consent) in the demo video. It is all implemented | After approval, `creator_info` returns more privacy options than `SELF_ONLY` and public posts succeed |
+| 3    | Without the audit, use inbox mode (`TIKTOK_DIRECT_POST=false`)                                                                                                    | The draft arrives in the TikTok inbox                                                                 |
 
 ### Instagram + Facebook (Meta)
-| Step | What | How to verify |
-|---|---|---|
-| 1 | **Business Verification** (Meta Business Manager: company documents, domain) | Business settings → Security Center → "Verified" |
-| 2 | **App Review** for every permission listed above, each with a screencast and explanation | App Dashboard → App Review → permissions show "Advanced access" |
-| 3 | Switch the app to **Live** mode | Users without an app role can connect |
+
+| Step | What                                                                                     | How to verify                                                   |
+| ---- | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| 1    | **Business Verification** (Meta Business Manager: company documents, domain)             | Business settings → Security Center → "Verified"                |
+| 2    | **App Review** for every permission listed above, each with a screencast and explanation | App Dashboard → App Review → permissions show "Advanced access" |
+| 3    | Switch the app to **Live** mode                                                          | Users without an app role can connect                           |
 
 ### Threads
-| Step | What | How to verify |
-|---|---|---|
-| 1 | Business Verification (same Meta business) | as above |
-| 2 | App Review for `threads_basic` + `threads_content_publish` | The permissions have advanced access; non-tester accounts can connect |
+
+| Step | What                                                       | How to verify                                                         |
+| ---- | ---------------------------------------------------------- | --------------------------------------------------------------------- |
+| 1    | Business Verification (same Meta business)                 | as above                                                              |
+| 2    | App Review for `threads_basic` + `threads_content_publish` | The permissions have advanced access; non-tester accounts can connect |
 
 ### LinkedIn
-| Step | What | How to verify |
-|---|---|---|
-| 1 | "Share on LinkedIn" and OpenID are self-serve, so any LinkedIn member can connect | Connect a non-admin account |
-| 2 | Posting to **company Pages** would need the Community Management API (review); not implemented | — |
+
+| Step | What                                                                                           | How to verify               |
+| ---- | ---------------------------------------------------------------------------------------------- | --------------------------- |
+| 1    | "Share on LinkedIn" and OpenID are self-serve, so any LinkedIn member can connect              | Connect a non-admin account |
+| 2    | Posting to **company Pages** would need the Community Management API (review); not implemented | —                           |
 
 ### End-to-end verification checklist (per platform)
+
 1. Connect the account: it appears on **Social accounts** without a "needs reconnection" badge.
 2. Upload a valid 9:16 video: the status goes `pending` → `ready` in the library.
 3. Compose a post to that account, **Publish now**: on **Posts**, the badge goes `uploading` → `processing` → `published`.
@@ -321,18 +335,18 @@ npm run build
 
 ## Operations and troubleshooting
 
-| Symptom | Likely cause / fix |
-|---|---|
-| "The upload failed. Check your connection…" | R2 CORS does not allow the origin you browse from (e.g. the ngrok domain). Add it to the bucket CORS policy |
-| Publication fails "video file is missing from storage" | The object was deleted from R2 (lifecycle rule, manual purge). Upload again and create a new post |
-| Jobs never run | `composer dev` not running (Horizon + scheduler). Check `/horizon` |
-| Code/config change has no effect on jobs | Restart Horizon (`php artisan horizon:terminate` or restart `composer dev`) |
-| Account shows **Reconnect** | Token revoked/expired (LinkedIn every 60 days, Google Testing every 7 days). Reconnect |
-| TikTok "too many drafts waiting" | More than 5 pending inbox shares. Post or delete them in the TikTok app |
-| TikTok direct post rejected for public account | Unaudited app: make the TikTok account private and use "Only me" |
-| YouTube video private even if public chosen | Unaudited Google project. Complete the YouTube API audit |
-| YouTube `quotaExceeded` | Daily project quota used up. Wait until midnight Pacific time or request more quota |
-| Instagram account not listed after Facebook Login | The IG account is not Professional or not linked to a Page you selected in the login dialog |
+| Symptom                                                | Likely cause / fix                                                                                          |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| "The upload failed. Check your connection…"            | R2 CORS does not allow the origin you browse from (e.g. the ngrok domain). Add it to the bucket CORS policy |
+| Publication fails "video file is missing from storage" | The object was deleted from R2 (lifecycle rule, manual purge). Upload again and create a new post           |
+| Jobs never run                                         | `composer dev` not running (Horizon + scheduler). Check `/horizon`                                          |
+| Code/config change has no effect on jobs               | Restart Horizon (`php artisan horizon:terminate` or restart `composer dev`)                                 |
+| Account shows **Reconnect**                            | Token revoked/expired (LinkedIn every 60 days, Google Testing every 7 days). Reconnect                      |
+| TikTok "too many drafts waiting"                       | More than 5 pending inbox shares. Post or delete them in the TikTok app                                     |
+| TikTok direct post rejected for public account         | Unaudited app: make the TikTok account private and use "Only me"                                            |
+| YouTube video private even if public chosen            | Unaudited Google project. Complete the YouTube API audit                                                    |
+| YouTube `quotaExceeded`                                | Daily project quota used up. Wait until midnight Pacific time or request more quota                         |
+| Instagram account not listed after Facebook Login      | The IG account is not Professional or not linked to a Page you selected in the login dialog                 |
 
 ---
 
@@ -360,6 +374,7 @@ routes/console.php    scheduler (publish-due every minute, prune daily, Horizon 
 ## Remaining work
 
 **Owner / platform side**
+
 1. Run a real end-to-end publish on every platform (YouTube and TikTok inbox are done; next: TikTok direct, Meta, Threads, LinkedIn).
 2. Create the Meta app (Facebook + Instagram), the Threads use case and the LinkedIn app, then fill in the credentials.
 3. Add the ngrok/production origins to the R2 CORS policy. Make sure no lifecycle rule deletes `videos/`.
@@ -369,6 +384,7 @@ routes/console.php    scheduler (publish-due every minute, prune daily, Horizon 
 7. Decide on **X** (paid API tier) and **Snapchat Spotlight** (partner allowlist).
 
 **Code (optional improvements)**
+
 - Show TikTok inbox uploads as "Sent to TikTok inbox: finish in the app" instead of "Published".
 - Per-platform probe rules (the probe currently uses the YouTube 180 s maximum for every platform).
 - Reverb (WebSockets) instead of polling for live status.
