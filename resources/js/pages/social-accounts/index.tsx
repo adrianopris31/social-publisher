@@ -1,5 +1,5 @@
 import { Form, Head } from '@inertiajs/react';
-import { AlertTriangle, ChevronDown, Plus } from 'lucide-react';
+import { AlertTriangle, ChevronDown, Gauge, Plus } from 'lucide-react';
 import SocialAccountController from '@/actions/App/Http/Controllers/SocialAccountController';
 import Heading from '@/components/heading';
 import { PlatformIcon } from '@/components/platform-icon';
@@ -55,8 +55,13 @@ type PlatformInfo = {
     requirements: string[];
     /** OAuth start URL; null until the integration exists. */
     connectUrl: string | null;
-    /** Replaces the description and requirements when direct posting is enabled. */
-    directPost?: Pick<PlatformInfo, 'description' | 'requirements'>;
+    /** Why the platform's daily limit is what it is, shown after it. */
+    limitNote?: string;
+    /** Replaces the description, requirements and limit note when direct posting is enabled. */
+    directPost?: Pick<
+        PlatformInfo,
+        'description' | 'requirements' | 'limitNote'
+    >;
 };
 
 const platforms: PlatformInfo[] = [
@@ -64,6 +69,8 @@ const platforms: PlatformInfo[] = [
         platform: 'youtube',
         name: 'YouTube',
         accountNoun: 'channel',
+        limitNote:
+            "YouTube's API quota also caps the uploads ClipWide can make per day, so a post may have to wait.",
         description: 'Publish Shorts to your YouTube channels.',
         requirements: [
             "A YouTube channel on the Google account you sign in with. Create one at youtube.com if you haven't yet.",
@@ -106,7 +113,10 @@ const platforms: PlatformInfo[] = [
             'Sign in with the TikTok account you want to post to.',
             'Videos arrive in your TikTok inbox: open the notification in the TikTok app to edit and post them.',
         ],
+        limitNote: 'TikTok keeps at most 5 drafts waiting in your inbox.',
         directPost: {
+            limitNote:
+                'The cap is set by TikTok and shared with every other app you post from.',
             description:
                 'Post videos straight to your TikTok profile, or send them to your inbox to finish in the app.',
             requirements: [
@@ -157,10 +167,13 @@ function initials(name: string): string {
 export default function SocialAccountsIndex({
     accounts,
     tiktokDirectPost,
+    dailyLimits,
 }: {
     accounts: SocialAccount[];
     /** Whether the TikTok app may post directly to profiles. */
     tiktokDirectPost: boolean;
+    /** Posts allowed per connected account in any 24 hour window. */
+    dailyLimits: Partial<Record<Platform, number>>;
 }) {
     return (
         <>
@@ -186,6 +199,7 @@ export default function SocialAccountsIndex({
                             accounts={accounts.filter(
                                 (account) => account.platform === info.platform,
                             )}
+                            dailyLimit={dailyLimits[info.platform]}
                         />
                     ))}
                 </div>
@@ -197,9 +211,11 @@ export default function SocialAccountsIndex({
 function PlatformCard({
     info,
     accounts,
+    dailyLimit,
 }: {
     info: PlatformInfo;
     accounts: SocialAccount[];
+    dailyLimit?: number;
 }) {
     return (
         <Card className="gap-4">
@@ -212,6 +228,15 @@ function PlatformCard({
                     <div className="space-y-1">
                         <CardTitle>{info.name}</CardTitle>
                         <CardDescription>{info.description}</CardDescription>
+                        {dailyLimit !== undefined && info.connectUrl && (
+                            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                                <Gauge className="size-3.5 shrink-0" />
+                                Up to {dailyLimit}{' '}
+                                {dailyLimit === 1 ? 'post' : 'posts'} per{' '}
+                                {info.accountNoun.toLowerCase()} every 24 hours.
+                                {info.limitNote && ` ${info.limitNote}`}
+                            </p>
+                        )}
                     </div>
                 </div>
 

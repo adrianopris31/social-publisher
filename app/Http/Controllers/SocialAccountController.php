@@ -31,6 +31,7 @@ class SocialAccountController extends Controller
         return Inertia::render('social-accounts/index', [
             'accounts' => $accounts,
             'tiktokDirectPost' => (bool) config('services.tiktok.direct_post'),
+            'dailyLimits' => config('publishing.daily_limits'),
         ]);
     }
 

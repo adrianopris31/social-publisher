@@ -22,6 +22,7 @@ test('it lists only the social accounts of the user without their tokens', funct
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('social-accounts/index')
+            ->where('dailyLimits', config('publishing.daily_limits'))
             ->has('accounts', 1, fn (Assert $item) => $item
                 ->where('id', $account->id)
                 ->where('platform', 'youtube')

@@ -19,8 +19,9 @@ return [
         'youtube' => (int) env('PUBLISHING_LIMIT_YOUTUBE', 6),
         'instagram' => (int) env('PUBLISHING_LIMIT_INSTAGRAM', 50),
         'facebook' => (int) env('PUBLISHING_LIMIT_FACEBOOK', 30),
+        // Direct Post: about 15 posts per creator per day, shared with every other app.
         // Inbox uploads: at most 5 pending shares per 24 hours.
-        'tiktok' => (int) env('PUBLISHING_LIMIT_TIKTOK', 5),
+        'tiktok' => (int) env('PUBLISHING_LIMIT_TIKTOK', env('TIKTOK_DIRECT_POST', false) ? 15 : 5),
         // Threads allows 250 API posts per 24 hours per profile.
         'threads' => (int) env('PUBLISHING_LIMIT_THREADS', 200),
         'linkedin' => (int) env('PUBLISHING_LIMIT_LINKEDIN', 50),
