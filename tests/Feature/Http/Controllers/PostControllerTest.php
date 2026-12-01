@@ -10,6 +10,7 @@ use App\Models\Publication;
 use App\Models\SocialAccount;
 use App\Models\User;
 use App\Models\Video;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -360,6 +361,36 @@ describe('store', function () {
                 'publications' => [['social_account_id' => $account->id]],
             ])
             ->assertSessionHasErrors(['publications.0.social_account_id' => 'My Channel reached its limit of 1 YouTube posts per 24 hours around this time.']);
+    });
+
+    test('it rejects youtube when every user together used up the daily project quota', function () {
+        config(['publishing.project_daily_limits.youtube' => 1]);
+        $user = User::factory()->create();
+        $account = composerAccount($user, Platform::YouTube);
+        Publication::factory()->for(SocialAccount::factory()->forPlatform(Platform::YouTube), 'socialAccount')->create();
+
+        $this->actingAs($user)
+            ->post(route('posts.store'), [
+                'video_id' => readyVideo($user)->id,
+                'publications' => [['social_account_id' => $account->id]],
+            ])
+            ->assertSessionHasErrors(['publications.0.social_account_id' => 'YouTube is at capacity that day: daily YouTube uploads are shared by all '.config('app.name').' users. Schedule the post for another day.']);
+    });
+
+    test('the youtube project quota is free again on the next pacific day', function () {
+        config(['publishing.project_daily_limits.youtube' => 1]);
+        $this->travelTo(CarbonImmutable::parse('2031-01-15 07:00:00', 'UTC'));
+        $user = User::factory()->create();
+        $account = composerAccount($user, Platform::YouTube);
+        Publication::factory()->for(SocialAccount::factory()->forPlatform(Platform::YouTube), 'socialAccount')->create();
+
+        $this->actingAs($user)
+            ->post(route('posts.store'), [
+                'video_id' => readyVideo($user)->id,
+                'publications' => [['social_account_id' => $account->id]],
+                'publish_at' => '2031-01-15T09:00:00Z',
+            ])
+            ->assertSessionHasNoErrors();
     });
 
     test('failed publications do not count towards the daily limit', function () {

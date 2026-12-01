@@ -23,6 +23,13 @@ class StorePostRequest extends FormRequest
     private ?Collection $accounts = null;
 
     /**
+     * Publications of this request per platform, counted while validating them.
+     *
+     * @var array<string, int>
+     */
+    private array $requestedPerPlatform = [];
+
+    /**
      * Determine if the user is authorized to make this request.
      */
     public function authorize(): bool
@@ -176,6 +183,12 @@ class StorePostRequest extends FormRequest
         if (app(PublishingLimits::class)->remaining($account, $this->publishAt() ?? now(), $this->ignoredPostId()) === 0) {
             $limit = app(PublishingLimits::class)->dailyLimit($account);
             $validator->errors()->add("{$field}.social_account_id", "{$account->display_name} reached its limit of {$limit} {$platform->label()} posts per 24 hours around this time.");
+        }
+
+        $requested = $this->requestedPerPlatform[$platform->value] = ($this->requestedPerPlatform[$platform->value] ?? 0) + 1;
+
+        if (app(PublishingLimits::class)->remainingForProject($platform, $this->publishAt() ?? now(), $this->ignoredPostId()) < $requested) {
+            $validator->errors()->add("{$field}.social_account_id", "{$platform->label()} is at capacity that day: daily {$platform->label()} uploads are shared by all ".config('app.name').' users. Schedule the post for another day.');
         }
 
         if ($video->duration_ms !== null && $video->duration_ms > $platform->maxDurationMs()) {

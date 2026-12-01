@@ -70,7 +70,7 @@ const platforms: PlatformInfo[] = [
         name: 'YouTube',
         accountNoun: 'channel',
         limitNote:
-            "YouTube's API quota also caps the uploads ClipWide can make per day, so a post may have to wait.",
+            'YouTube also limits uploads per app per day, so a post may have to wait.',
         description: 'Publish Shorts to your YouTube channels.',
         requirements: [
             "A YouTube channel on the Google account you sign in with. Create one at youtube.com if you haven't yet.",

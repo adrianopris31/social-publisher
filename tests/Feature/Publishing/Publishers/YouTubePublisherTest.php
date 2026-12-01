@@ -2,6 +2,7 @@
 
 use App\Enums\Platform;
 use App\Enums\PublicationStatus;
+use App\Exceptions\PlatformQuotaExceededException;
 use App\Exceptions\PublishingFailedException;
 use App\Exceptions\SocialAccountNeedsReconnectionException;
 use App\Models\Post;
@@ -9,6 +10,7 @@ use App\Models\Publication;
 use App\Models\SocialAccount;
 use App\Models\Video;
 use App\Publishing\Publishers\YouTubePublisher;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Http;
@@ -87,14 +89,18 @@ test('it uses the file name as title when the publication has none', function ()
         && $request['snippet']['title'] === 'my-first-short');
 });
 
-test('it fails for good when the daily quota is used up', function () {
+test('it waits for the quota reset after midnight pacific time when the daily quota is used up', function () {
+    $this->travelTo(CarbonImmutable::parse('2031-01-15 20:00:00', 'UTC'));
     Http::fake(['www.googleapis.com/upload/*' => Http::response([
         'error' => ['code' => 403, 'message' => 'Quota exceeded.', 'errors' => [['reason' => 'quotaExceeded']]],
     ], 403)]);
     [$publication, $account, $video] = youTubePublication();
 
-    app(YouTubePublisher::class)->publish($publication, $account, $video);
-})->throws(PublishingFailedException::class, 'The daily YouTube upload quota is used up. Try again tomorrow.');
+    expect(fn () => app(YouTubePublisher::class)->publish($publication, $account, $video))
+        ->toThrow(function (PlatformQuotaExceededException $exception) {
+            expect($exception->retryAt->toIso8601String())->toBe('2031-01-16T08:05:00+00:00');
+        });
+});
 
 test('it asks for reconnection when google rejects the token', function () {
     Http::fake(['www.googleapis.com/upload/*' => Http::response(['error' => ['code' => 401]], 401)]);

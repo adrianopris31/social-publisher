@@ -2,12 +2,14 @@
 
 namespace App\Publishing\Publishers;
 
+use App\Exceptions\PlatformQuotaExceededException;
 use App\Exceptions\PublishingFailedException;
 use App\Exceptions\SocialAccountNeedsReconnectionException;
 use App\Models\Publication;
 use App\Models\SocialAccount;
 use App\Models\Video;
 use App\Publishing\Publisher;
+use App\Publishing\PublishingLimits;
 use App\Publishing\PublishResult;
 use GuzzleHttp\Psr7\Utils;
 use Illuminate\Http\Client\RequestException;
@@ -146,6 +148,7 @@ class YouTubePublisher implements Publisher
 
     /**
      * @throws SocialAccountNeedsReconnectionException
+     * @throws PlatformQuotaExceededException
      * @throws PublishingFailedException
      * @throws RequestException
      */
@@ -165,8 +168,14 @@ class YouTubePublisher implements Publisher
             throw new RequestException($response);
         }
 
+        if ($reason === 'quotaExceeded') {
+            throw new PlatformQuotaExceededException(
+                app(PublishingLimits::class)->nextQuotaReset(now())->addMinutes(5),
+                config('app.name')."'s daily YouTube upload quota is used up.",
+            );
+        }
+
         $message = match ($reason) {
-            'quotaExceeded' => 'The daily YouTube upload quota is used up. Try again tomorrow.',
             'uploadLimitExceeded' => 'This channel reached its YouTube upload limit. Try again later.',
             default => (string) $response->json('error.message', 'YouTube rejected the upload.'),
         };

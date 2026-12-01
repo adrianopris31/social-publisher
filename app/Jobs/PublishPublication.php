@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Actions\EnsureFreshAccessToken;
 use App\Enums\PublicationStatus;
 use App\Enums\VideoStatus;
+use App\Exceptions\PlatformQuotaExceededException;
 use App\Exceptions\PublishingFailedException;
 use App\Exceptions\SocialAccountNeedsReconnectionException;
 use App\Models\Publication;
@@ -95,6 +96,10 @@ class PublishPublication implements ShouldQueue
             $this->markFailed('The account needs to be reconnected. Reconnect it, then retry.');
 
             return;
+        } catch (PlatformQuotaExceededException $exception) {
+            $this->waitForQuotaReset($exception);
+
+            return;
         } catch (PublishingFailedException $exception) {
             $this->markFailed($exception->getMessage());
 
@@ -114,6 +119,20 @@ class PublishPublication implements ShouldQueue
     public function failed(?Throwable $exception): void
     {
         $this->markFailed('Publishing failed after several attempts: '.Str::limit((string) $exception?->getMessage(), 300));
+    }
+
+    /**
+     * Put the publication back in line and publish it again once the platform quota resets.
+     * A new job, not a release, so waiting never uses up this job's tries.
+     */
+    private function waitForQuotaReset(PlatformQuotaExceededException $exception): void
+    {
+        $this->publication->update([
+            'status' => PublicationStatus::Pending,
+            'error_message' => $exception->getMessage().' It will publish automatically '.$exception->retryAt->diffForHumans(['parts' => 1]).'.',
+        ]);
+
+        self::dispatch($this->publication)->delay($exception->retryAt);
     }
 
     private function markFailed(string $message): void

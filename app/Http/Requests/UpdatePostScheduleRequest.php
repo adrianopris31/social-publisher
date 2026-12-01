@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests;
 
+use App\Enums\Platform;
 use App\Models\Post;
+use App\Models\Publication;
 use App\Publishing\PublishingLimits;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -69,6 +71,21 @@ class UpdatePostScheduleRequest extends FormRequest
                     $validator->errors()->add(
                         'publish_at',
                         "{$account->display_name} reached its limit of {$limits->dailyLimit($account)} {$account->platform->label()} posts per 24 hours around this time.",
+                    );
+
+                    return;
+                }
+
+                foreach ($publications->countBy(fn (Publication $publication): string => $publication->platform->value) as $platform => $count) {
+                    $platform = Platform::from($platform);
+
+                    if ($limits->remainingForProject($platform, $this->publishAt(), $this->routePost()->id) >= $count) {
+                        continue;
+                    }
+
+                    $validator->errors()->add(
+                        'publish_at',
+                        "{$platform->label()} is at capacity that day: daily {$platform->label()} uploads are shared by all ".config('app.name').' users. Pick another day.',
                     );
 
                     return;

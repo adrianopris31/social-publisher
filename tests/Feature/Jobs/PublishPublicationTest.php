@@ -3,6 +3,7 @@
 use App\Enums\Platform;
 use App\Enums\PublicationStatus;
 use App\Enums\VideoStatus;
+use App\Exceptions\PlatformQuotaExceededException;
 use App\Exceptions\PublishingFailedException;
 use App\Exceptions\SocialAccountNeedsReconnectionException;
 use App\Jobs\CheckPublicationStatus;
@@ -110,6 +111,22 @@ test('it flags the account and fails the publication when the account must be re
         ->status->toBe(PublicationStatus::Failed)
         ->error_message->toBe('The account needs to be reconnected. Reconnect it, then retry.')
         ->and($publication->socialAccount->fresh()->reconnection_required_at)->not->toBeNull();
+});
+
+test('it puts the publication back in line until the platform quota resets', function () {
+    Queue::fake([CheckPublicationStatus::class, PublishPublication::class]);
+    $this->freezeTime();
+    $retryAt = now()->addHours(5);
+    fakePublisher(fn () => throw new PlatformQuotaExceededException($retryAt, 'The daily quota is used up.'));
+    $publication = pendingPublication();
+
+    runPublishJob($publication);
+
+    expect($publication->fresh())
+        ->status->toBe(PublicationStatus::Pending)
+        ->error_message->toBe('The daily quota is used up. It will publish automatically 5 hours from now.');
+    Queue::assertPushed(PublishPublication::class, fn (PublishPublication $job) => $job->publication->is($publication)
+        && $job->delay->equalTo($retryAt));
 });
 
 test('it fails without retrying when the platform rejects the video', function () {

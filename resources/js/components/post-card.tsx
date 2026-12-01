@@ -154,9 +154,16 @@ function PublicationRow({
                         {platformNames[publication.platform]}
                         {publication.title && ` · ${publication.title}`}
                     </p>
-                    {publication.status === 'failed' &&
-                        publication.error_message && (
-                            <p className="mt-1 text-xs text-destructive">
+                    {publication.error_message &&
+                        (publication.status === 'failed' ||
+                            publication.status === 'pending') && (
+                            <p
+                                className={
+                                    publication.status === 'failed'
+                                        ? 'mt-1 text-xs text-destructive'
+                                        : 'mt-1 text-xs text-muted-foreground'
+                                }
+                            >
                                 {publication.error_message}
                             </p>
                         )}

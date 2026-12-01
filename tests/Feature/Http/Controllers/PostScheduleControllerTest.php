@@ -79,6 +79,19 @@ it('rejects a time that puts an account over its daily limit', function () {
         ->assertSessionHasErrors(['publish_at' => 'My Page reached its limit of 1 Facebook posts per 24 hours around this time.']);
 });
 
+it('rejects a day on which every user together used up the youtube project quota', function () {
+    config(['publishing.project_daily_limits.youtube' => 1]);
+    $user = User::factory()->create();
+    $post = Post::factory()->for($user)->scheduled()->create();
+    Publication::factory()->for($post)->for(SocialAccount::factory()->for($user)->forPlatform(Platform::YouTube), 'socialAccount')->create();
+    $otherPost = Post::factory()->create(['publish_at' => '2031-01-01T20:00:00Z']);
+    Publication::factory()->for($otherPost)->for(SocialAccount::factory()->forPlatform(Platform::YouTube), 'socialAccount')->create();
+
+    $this->actingAs($user)
+        ->patch(route('posts.schedule.update', $post), ['publish_at' => '2031-01-01T22:00:00Z'])
+        ->assertSessionHasErrors(['publish_at' => 'YouTube is at capacity that day: daily YouTube uploads are shared by all '.config('app.name').' users. Pick another day.']);
+});
+
 it('does not count the moved post towards its own daily limit', function () {
     config(['publishing.daily_limits.facebook' => 1]);
     $user = User::factory()->create();
