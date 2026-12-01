@@ -39,6 +39,11 @@ class SocialAccountFactory extends Factory
     {
         return $this->state(fn (array $attributes) => [
             'platform' => $platform,
+            ...($platform === Platform::Instagram ? [
+                'refresh_token' => null,
+                'token_expires_at' => now()->addDays(60),
+                'scopes' => ['instagram_business_basic', 'instagram_business_content_publish'],
+            ] : []),
         ]);
     }
 
@@ -47,11 +52,7 @@ class SocialAccountFactory extends Factory
      */
     public function instagramLogin(): static
     {
-        return $this->forPlatform(Platform::Instagram)->state(fn (array $attributes) => [
-            'refresh_token' => null,
-            'token_expires_at' => now()->addDays(60),
-            'scopes' => ['instagram_business_basic', 'instagram_business_content_publish'],
-        ]);
+        return $this->forPlatform(Platform::Instagram);
     }
 
     /**

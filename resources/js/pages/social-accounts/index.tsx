@@ -43,7 +43,6 @@ type SocialAccount = {
     display_name: string;
     avatar_url: string | null;
     needs_reconnection: boolean;
-    uses_instagram_login: boolean;
     connected_at: string | null;
 };
 
@@ -56,8 +55,6 @@ type PlatformInfo = {
     requirements: string[];
     /** OAuth start URL; null until the integration exists. */
     connectUrl: string | null;
-    /** A second way to connect, also used to reconnect accounts that came through it. */
-    alternativeConnect?: { label: string; url: string };
     /** Replaces the description and requirements when direct posting is enabled. */
     directPost?: Pick<PlatformInfo, 'description' | 'requirements'>;
 };
@@ -84,23 +81,17 @@ const platforms: PlatformInfo[] = [
         requirements: [
             "A professional Instagram account (Creator or Business). Personal accounts can't publish through the API. Switch in Instagram: Settings → Account type and tools → Switch to professional account.",
             'Instagram asks you to allow publishing. Keep every permission on.',
-            'Already linked to a Facebook Page? You can use Connect with Facebook instead: in the Facebook window, choose Edit access and select both the Page and the Instagram account.',
         ],
         connectUrl: instagramRedirect.url(),
-        alternativeConnect: {
-            label: 'Connect with Facebook',
-            url: metaRedirect.url(),
-        },
     },
     {
         platform: 'facebook',
         name: 'Facebook',
         accountNoun: 'Page',
-        description:
-            'Publish Reels to your Facebook Pages. Connecting also adds the Instagram accounts linked to them.',
+        description: 'Publish Reels to your Facebook Pages.',
         requirements: [
             "A Facebook Page where you have full control. Personal profiles can't publish through the API.",
-            'In the Facebook window, choose Edit access and select every Page (and linked Instagram account) you want to publish to.',
+            'In the Facebook window, choose Edit access and select every Page you want to publish to. Instagram connects separately, with its own button.',
             'Facebook Reels need vertical 9:16 videos, at least 540×960, 3–90 seconds long.',
         ],
         connectUrl: metaRedirect.url(),
@@ -227,13 +218,6 @@ function PlatformCard({
                 {info.connectUrl ? (
                     // Plain links, not <Link>: the OAuth flow needs a full page visit to the provider.
                     <div className="flex shrink-0 flex-col items-end gap-2 sm:flex-row">
-                        {info.alternativeConnect && (
-                            <Button asChild size="sm" variant="outline">
-                                <a href={info.alternativeConnect.url}>
-                                    {info.alternativeConnect.label}
-                                </a>
-                            </Button>
-                        )}
                         <Button
                             asChild
                             size="sm"
@@ -267,12 +251,7 @@ function PlatformCard({
                                 key={account.id}
                                 account={account}
                                 platformName={info.name}
-                                connectUrl={
-                                    account.uses_instagram_login
-                                        ? info.connectUrl
-                                        : (info.alternativeConnect?.url ??
-                                          info.connectUrl)
-                                }
+                                connectUrl={info.connectUrl}
                             />
                         ))}
                     </ul>

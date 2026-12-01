@@ -1,6 +1,5 @@
 <?php
 
-use App\Enums\Platform;
 use App\Enums\PublicationStatus;
 use App\Exceptions\PublishingFailedException;
 use App\Exceptions\SocialAccountNeedsReconnectionException;
@@ -17,7 +16,7 @@ use Illuminate\Support\Facades\Http;
  */
 function instagramPublication(array $attributes = []): Publication
 {
-    $account = SocialAccount::factory()->forPlatform(Platform::Instagram)->create(['external_id' => 'ig-1', 'access_token' => 'page-token']);
+    $account = SocialAccount::factory()->instagramLogin()->create(['external_id' => 'ig-1', 'access_token' => 'ig-token']);
     $post = Post::factory()->for($account->user)->create();
 
     return Publication::factory()->for($post)->for($account)->create([
@@ -32,7 +31,7 @@ beforeEach(function () {
 });
 
 test('it creates a reels container from a temporary video url', function () {
-    Http::fake(['graph.facebook.com/*/ig-1/media?*' => Http::response(['id' => 'container-1'])]);
+    Http::fake(['graph.instagram.com/*/ig-1/media?*' => Http::response(['id' => 'container-1'])]);
     $publication = instagramPublication();
 
     $result = app(InstagramPublisher::class)->publish($publication, $publication->socialAccount, $publication->post->video);
@@ -42,14 +41,14 @@ test('it creates a reels container from a temporary video url', function () {
         && $request['caption'] === 'Hello Reels'
         && $request['share_to_feed'] === 'false'
         && str_contains($request['video_url'], $publication->post->video->path)
-        && str_contains($request->url(), 'appsecret_proof='));
+        && ! str_contains($request->url(), 'appsecret_proof'));
 });
 
 test('it publishes the container once instagram finished processing it', function () {
     Http::fake([
-        'graph.facebook.com/*/container-1?*' => Http::response(['status_code' => 'FINISHED']),
-        'graph.facebook.com/*/ig-1/media_publish?*' => Http::response(['id' => 'media-9']),
-        'graph.facebook.com/*/media-9?*' => Http::response(['permalink' => 'https://www.instagram.com/reel/abc/']),
+        'graph.instagram.com/*/container-1?*' => Http::response(['status_code' => 'FINISHED']),
+        'graph.instagram.com/*/ig-1/media_publish?*' => Http::response(['id' => 'media-9']),
+        'graph.instagram.com/*/media-9?*' => Http::response(['permalink' => 'https://www.instagram.com/reel/abc/']),
     ]);
     $publication = instagramPublication(['status' => PublicationStatus::Processing, 'processing_id' => 'container-1']);
 
@@ -63,7 +62,7 @@ test('it publishes the container once instagram finished processing it', functio
 });
 
 test('it keeps waiting while the container is in progress', function () {
-    Http::fake(['graph.facebook.com/*/container-1?*' => Http::response(['status_code' => 'IN_PROGRESS'])]);
+    Http::fake(['graph.instagram.com/*/container-1?*' => Http::response(['status_code' => 'IN_PROGRESS'])]);
     $publication = instagramPublication(['status' => PublicationStatus::Processing, 'processing_id' => 'container-1']);
 
     $result = app(InstagramPublisher::class)->checkStatus($publication, $publication->socialAccount);
@@ -73,14 +72,14 @@ test('it keeps waiting while the container is in progress', function () {
 });
 
 test('it fails when instagram could not process the container', function () {
-    Http::fake(['graph.facebook.com/*/container-1?*' => Http::response(['status_code' => 'ERROR', 'status' => 'Unsupported video'])]);
+    Http::fake(['graph.instagram.com/*/container-1?*' => Http::response(['status_code' => 'ERROR', 'status' => 'Unsupported video'])]);
     $publication = instagramPublication(['status' => PublicationStatus::Processing, 'processing_id' => 'container-1']);
 
     app(InstagramPublisher::class)->checkStatus($publication, $publication->socialAccount);
 })->throws(PublishingFailedException::class, 'Instagram could not process the video: Unsupported video.');
 
 test('it maps graph api errors to the matching exception', function (array $error, int $status, string $exception) {
-    Http::fake(['graph.facebook.com/*' => Http::response(['error' => $error], $status)]);
+    Http::fake(['graph.instagram.com/*' => Http::response(['error' => $error], $status)]);
     $publication = instagramPublication();
 
     expect(fn () => app(InstagramPublisher::class)->publish($publication, $publication->socialAccount, $publication->post->video))

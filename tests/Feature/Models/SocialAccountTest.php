@@ -65,8 +65,13 @@ describe('needsReconnection', function () {
         'linkedin with refresh token' => [fn () => SocialAccount::factory()->forPlatform(Platform::LinkedIn)->expired()->create(), false],
         'youtube' => [fn () => SocialAccount::factory()->forPlatform(Platform::YouTube)->expired()->create(), false],
         'tiktok' => [fn () => SocialAccount::factory()->forPlatform(Platform::TikTok)->expired()->create(), false],
-        'instagram through a facebook page' => [fn () => SocialAccount::factory()->forPlatform(Platform::Instagram)->expired()->create(), false],
     ]);
+
+    test('an instagram account connected through a facebook page needs reconnection with instagram login', function () {
+        $account = SocialAccount::factory()->forPlatform(Platform::Instagram)->create(['token_expires_at' => null, 'scopes' => ['instagram_content_publish']]);
+
+        expect($account->needsReconnection())->toBeTrue();
+    });
 
     test('an account with a valid token does not need reconnection', function () {
         $account = SocialAccount::factory()->forPlatform(Platform::Threads)->create();

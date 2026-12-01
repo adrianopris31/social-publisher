@@ -63,11 +63,16 @@ class SocialAccount extends Model
 
     /**
      * Whether publishing to this account is blocked until the user connects it again: the platform
-     * revoked access, or the token expired and the platform offers no way to refresh it afterwards.
+     * revoked access, the token expired and the platform offers no way to refresh it afterwards, or
+     * it is an Instagram account connected through a Facebook Page, which is no longer supported.
      */
     public function needsReconnection(): bool
     {
         if ($this->reconnection_required_at !== null) {
+            return true;
+        }
+
+        if ($this->platform === Platform::Instagram && ! $this->usesInstagramLogin()) {
             return true;
         }
 
@@ -76,7 +81,7 @@ class SocialAccount extends Model
         }
 
         return match ($this->platform) {
-            Platform::Instagram => $this->usesInstagramLogin(),
+            Platform::Instagram => true,
             Platform::Threads => true,
             Platform::LinkedIn => ! $this->refresh_token,
             Platform::YouTube, Platform::TikTok, Platform::Facebook => false,

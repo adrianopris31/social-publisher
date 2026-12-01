@@ -19,9 +19,9 @@ use LogicException;
 use Symfony\Component\HttpFoundation\RedirectResponse as SymfonyRedirectResponse;
 
 /**
- * One Facebook Login connects every Facebook Page the user manages and the Instagram
- * professional accounts linked to them. Page tokens derived from a long-lived user token
- * do not expire, so Meta accounts have no refresh token.
+ * One Facebook Login connects every Facebook Page the user manages. Page tokens derived from a
+ * long-lived user token do not expire, so Facebook accounts have no refresh token. Instagram
+ * connects separately through Instagram Login (InstagramConnectionController).
  */
 class MetaConnectionController extends Controller
 {
@@ -30,8 +30,6 @@ class MetaConnectionController extends Controller
         'pages_read_engagement',
         'pages_manage_posts',
         'business_management',
-        'instagram_basic',
-        'instagram_content_publish',
     ];
 
     public function redirect(): SymfonyRedirectResponse
@@ -83,13 +81,13 @@ class MetaConnectionController extends Controller
         }
 
         if ($pages === []) {
-            return $this->failed(__('No Facebook Pages found. Instagram and Facebook Reels need a Page you manage.'));
+            return $this->failed(__('No Facebook Pages found. Facebook Reels need a Page you manage.'));
         }
 
         $connected = $this->storeAccounts($request->user(), $pages, $grantedScopes);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => trans_choice(
-            '{1} Connected :count Meta account.|[2,*] Connected :count Meta accounts.',
+            '{1} Connected :count Facebook Page.|[2,*] Connected :count Facebook Pages.',
             $connected,
             ['count' => $connected],
         )]);
@@ -155,7 +153,7 @@ class MetaConnectionController extends Controller
         }
 
         $response = MetaGraph::request($userToken)->get(MetaGraph::url('me/accounts'), [
-            'fields' => 'id,name,access_token,picture{url},instagram_business_account{id,username,name,profile_picture_url}',
+            'fields' => 'id,name,access_token,picture{url}',
             'limit' => 100,
         ]);
 
@@ -167,7 +165,7 @@ class MetaConnectionController extends Controller
     }
 
     /**
-     * Create or update a Facebook account per Page and an Instagram account per linked IG profile.
+     * Create or update a Facebook account per Page.
      *
      * @param  list<array<string, mixed>>  $pages
      * @param  list<string>  $scopes
@@ -183,36 +181,16 @@ class MetaConnectionController extends Controller
                 continue;
             }
 
-            $shared = [
-                'access_token' => $pageToken,
-                'refresh_token' => null,
-                'token_expires_at' => null,
-                'scopes' => $scopes,
-                'reconnection_required_at' => null,
-            ];
-
             $user->socialAccounts()->updateOrCreate(
                 ['platform' => Platform::Facebook, 'external_id' => (string) data_get($page, 'id')],
                 [
-                    ...$shared,
+                    'access_token' => $pageToken,
+                    'refresh_token' => null,
+                    'token_expires_at' => null,
+                    'scopes' => $scopes,
+                    'reconnection_required_at' => null,
                     'display_name' => (string) data_get($page, 'name'),
                     'avatar_url' => data_get($page, 'picture.data.url'),
-                ],
-            );
-            $connected++;
-
-            $instagram = data_get($page, 'instagram_business_account');
-
-            if (! is_array($instagram)) {
-                continue;
-            }
-
-            $user->socialAccounts()->updateOrCreate(
-                ['platform' => Platform::Instagram, 'external_id' => (string) data_get($instagram, 'id')],
-                [
-                    ...$shared,
-                    'display_name' => (string) (data_get($instagram, 'username') ?? data_get($instagram, 'name')),
-                    'avatar_url' => data_get($instagram, 'profile_picture_url'),
                 ],
             );
             $connected++;

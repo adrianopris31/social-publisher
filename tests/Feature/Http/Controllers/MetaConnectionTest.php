@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Http;
 use Laravel\Socialite\Socialite;
 use Laravel\Socialite\Two\User as SocialiteUser;
 
-const META_SCOPES = ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'business_management', 'instagram_basic', 'instagram_content_publish'];
+const META_SCOPES = ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'business_management'];
 
 /**
  * @param  list<string>  $grantedScopes
@@ -28,11 +28,6 @@ function fakeMetaLogin(array $grantedScopes = META_SCOPES, ?array $pages = null)
             'name' => 'My Page',
             'access_token' => 'page-token',
             'picture' => ['data' => ['url' => 'https://fb.example/page.jpg']],
-            'instagram_business_account' => [
-                'id' => 'ig-1',
-                'username' => 'my.insta',
-                'profile_picture_url' => 'https://ig.example/me.jpg',
-            ],
         ]]]),
     ]);
 }
@@ -45,7 +40,7 @@ test('guests are redirected to login', function (string $routeName) {
     $this->get(route($routeName))->assertRedirect(route('login'));
 })->with(['meta.redirect', 'meta.callback']);
 
-test('it redirects to facebook login asking for page and instagram publishing access', function () {
+test('it redirects to facebook login asking for page publishing access only', function () {
     $response = $this->actingAs(User::factory()->create())->get(route('meta.redirect'));
 
     parse_str((string) parse_url((string) $response->headers->get('Location'), PHP_URL_QUERY), $query);
@@ -53,14 +48,14 @@ test('it redirects to facebook login asking for page and instagram publishing ac
         ->and(explode(',', $query['scope']))->toEqualCanonicalizing(META_SCOPES);
 });
 
-test('it connects every page and its linked instagram account with the page token', function () {
+test('it connects every page with the page token and no instagram account', function () {
     fakeMetaLogin();
     $user = User::factory()->create();
 
     $this->actingAs($user)
         ->get(route('meta.callback'))
         ->assertRedirect(route('social-accounts.index'))
-        ->assertInertiaFlash('toast.message', 'Connected 2 Meta accounts.');
+        ->assertInertiaFlash('toast.message', 'Connected 1 Facebook Page.');
 
     expect(SocialAccount::where('platform', Platform::Facebook)->sole())
         ->user_id->toBe($user->id)
@@ -68,10 +63,7 @@ test('it connects every page and its linked instagram account with the page toke
         ->display_name->toBe('My Page')
         ->access_token->toBe('page-token')
         ->token_expires_at->toBeNull()
-        ->and(SocialAccount::where('platform', Platform::Instagram)->sole())
-        ->external_id->toBe('ig-1')
-        ->display_name->toBe('my.insta')
-        ->access_token->toBe('page-token');
+        ->and(SocialAccount::where('platform', Platform::Instagram)->exists())->toBeFalse();
 });
 
 test('it does not connect accounts when a permission was declined', function () {
@@ -89,7 +81,7 @@ test('it explains that a page is needed when the user manages none', function ()
 
     $this->actingAs(User::factory()->create())
         ->get(route('meta.callback'))
-        ->assertInertiaFlash('toast.message', 'No Facebook Pages found. Instagram and Facebook Reels need a Page you manage.');
+        ->assertInertiaFlash('toast.message', 'No Facebook Pages found. Facebook Reels need a Page you manage.');
 });
 
 test('it does not connect accounts when the user cancels', function () {

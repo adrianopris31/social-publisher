@@ -27,10 +27,10 @@ test('it refreshes an expiring token on the platform', function () {
     expect(app(EnsureFreshAccessToken::class)->handle($account)->access_token)->toBe('new-token');
 });
 
-test('it never refreshes meta page tokens', function (Platform $platform) {
-    $account = SocialAccount::factory()->forPlatform($platform)->create(['token_expires_at' => null, 'refresh_token' => null]);
+test('it never refreshes facebook page tokens', function () {
+    $account = SocialAccount::factory()->forPlatform(Platform::Facebook)->create(['token_expires_at' => null, 'refresh_token' => null]);
 
     app(EnsureFreshAccessToken::class)->handle($account);
 
     Http::assertNothingSent();
-})->with([Platform::Instagram, Platform::Facebook]);
+});
