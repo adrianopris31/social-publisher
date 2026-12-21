@@ -255,6 +255,8 @@ Redirect URI pattern: `https://<public-domain>/auth/<provider>/callback`.
 
 ## Going public: reviews, audits and verification
 
+ClipWide has passed Google OAuth verification, the TikTok app review and Direct Post audit, and Meta App Review, so YouTube, TikTok, Facebook and Instagram are open to everyone. The steps below stay as a guide for running your own instance.
+
 Everything works for **you** (as app admin/tester) without reviews. To let **other people** use the app, or to publish **publicly** on some platforms, you need the steps below. Requirements change often, so check each platform's current docs before submitting.
 
 ### Common prerequisites (all platforms)
@@ -373,13 +375,9 @@ routes/console.php    scheduler (publish-due every minute, prune daily, Horizon 
 
 **Owner / platform side**
 
-1. Run a real end-to-end publish on every platform (YouTube and TikTok inbox are done; next: TikTok direct, Meta, Threads, LinkedIn).
-2. Create the Meta app (Facebook + Instagram), the Threads use case and the LinkedIn app, then fill in the credentials.
-3. Add the ngrok/production origins to the R2 CORS policy. Make sure no lifecycle rule deletes `videos/`.
-4. Rotate the Google Client Secret and the MySQL root password (they were exposed in logs).
-5. Replace `CONTACT_EMAIL` and review the legal texts.
-6. Production domain and hosting, then the reviews and audits above (start the YouTube and TikTok audits early, they take the longest).
-7. Decide on **X** (paid API tier) and **Snapchat Spotlight** (partner allowlist).
+1. Threads: add the Threads use case to the Meta app, then App Review. LinkedIn: create the app and fill in the credentials.
+2. Add the ngrok origin to the R2 CORS policy for local uploads. Make sure no lifecycle rule deletes `videos/`.
+3. Decide on **X** (paid API tier) and **Snapchat Spotlight** (partner allowlist).
 
 **Code (optional improvements)**
 
