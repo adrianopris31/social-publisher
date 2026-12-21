@@ -7,7 +7,7 @@
 
 Upload one vertical video once, customise the caption per platform, and publish it now or on a schedule to **YouTube Shorts, Instagram Reels, Facebook Reels, TikTok, Threads and LinkedIn**.
 
-Built for individual creators: every user owns their own videos, posts and connected accounts, and can connect several accounts per platform.
+Built for individual creators: every user owns their own videos, posts and connected accounts, and can connect several accounts per platform. Live at **https://clipwide.com**.
 
 ---
 
@@ -30,17 +30,19 @@ Built for individual creators: every user owns their own videos, posts and conne
 
 ## What it does
 
-| Area                   | Features                                                                                                                                                                                                                                                                                                                                    |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Video library**      | Direct browser → Cloudflare R2 upload (presigned URL, never through PHP), max 500 MB. Automatic ffprobe check (codec, vertical 9:16, 3–180 s). Automatic transcoding to H.264/AAC MP4 when needed. Videos are reusable across posts.                                                                                                        |
-| **Connected accounts** | OAuth for YouTube (Google), TikTok, Facebook Pages (Facebook Login), Instagram professional accounts (Instagram Login, no Page needed), Threads, LinkedIn. Tokens are stored encrypted and refreshed automatically. Expired or revoked access shows a **Reconnect** button. Disconnecting revokes the token where the platform supports it. |
-| **Composer**           | Pick a ready video, pick target accounts, write one caption plus per-platform overrides (YouTube title, per-platform length limits). TikTok inbox or direct post (with the full audit UX). Publish now or schedule with a timezone.                                                                                                         |
-| **Limits**             | Per-account daily caps (rolling 24 h) checked in the composer, so posts are refused up front instead of failing on the platform. Per-platform duration and caption limits.                                                                                                                                                                  |
-| **Publishing**         | One queued job per target account, so one failure never blocks the others. Retries with backoff, status polling while the platform processes the video, clear error messages, manual **Retry**.                                                                                                                                             |
-| **Posts**              | List with per-platform status badges and links to the live post, live polling while anything is in progress, edit/reschedule/delete until the post is dispatched.                                                                                                                                                                           |
-| **Dashboard**          | Counts (videos, scheduled, published, failed) and recent posts.                                                                                                                                                                                                                                                                             |
-| **Legal pages**        | `/privacy` and `/terms` (needed by every platform review).                                                                                                                                                                                                                                                                                  |
-| **Ops**                | Laravel Horizon at `/horizon` (restricted to `HORIZON_ADMIN_EMAILS`), scheduler for due posts.                                                                                                                                                                                                                                              |
+| Area                   | Features                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Video library**      | Direct browser → Cloudflare R2 upload (presigned URL, never through PHP), max 500 MB. Automatic ffprobe check (H.264/HEVC, vertical close to 9:16, 3 s to 15 min). Automatic transcoding to H.264/AAC MP4 when needed, letterboxed to 1080×1920 when not exactly 9:16. Videos are reusable across posts.                                                                                                                    |
+| **Connected accounts** | OAuth for YouTube (Google), TikTok, Facebook Pages (Facebook Login), Instagram professional accounts (Instagram Login, no Page needed), Threads, LinkedIn. Tokens are stored encrypted and refreshed automatically. Expired or revoked access shows a **Reconnect** button and a banner on every page. The accounts page shows each platform's daily limit. Disconnecting revokes the token where the platform supports it. |
+| **Composer**           | Pick a ready video, pick target accounts, write one caption plus per-platform overrides (YouTube title, per-platform length limits). Caption preview per account (fold, hashtag counts, platform warnings). TikTok inbox or direct post (with the full audit UX). Publish now or schedule with a timezone.                                                                                                                  |
+| **Limits**             | Per-account daily caps (rolling 24 h) checked in the composer, so posts are refused up front instead of failing on the platform. YouTube's project-wide upload quota is shared by all users and posts that hit it wait for the reset. Per-platform duration and caption limits.                                                                                                                                             |
+| **Publishing**         | One queued job per target account, so one failure never blocks the others. Retries with backoff, status polling while the platform processes the video, clear error messages, manual **Retry**.                                                                                                                                                                                                                             |
+| **Posts**              | List with per-platform status badges and links to the live post, live polling while anything is in progress, edit/reschedule/delete until the post is dispatched.                                                                                                                                                                                                                                                           |
+| **Calendar**           | Month view of scheduled and published posts, drag to reschedule, agenda view on phones.                                                                                                                                                                                                                                                                                                                                     |
+| **Templates**          | Reusable caption templates and hashtag sets, inserted from the composer.                                                                                                                                                                                                                                                                                                                                                    |
+| **Dashboard**          | Counts (videos, scheduled, published, failed) and recent posts.                                                                                                                                                                                                                                                                                                                                                             |
+| **Legal pages**        | `/privacy`, `/terms`, `/cookies` and `/data-deletion` (needed by the platform reviews).                                                                                                                                                                                                                                                                                                                                     |
+| **Ops**                | Laravel Horizon at `/horizon` (restricted to `HORIZON_ADMIN_EMAILS`), scheduler for due posts.                                                                                                                                                                                                                                                                                                                              |
 
 ---
 
@@ -70,8 +72,8 @@ Browser ──POST /videos─────────▶ Laravel  (creates Video
 ### 2. Validation and transcoding (queue `default` → `uploads`)
 
 1. **`ProbeVideo`** runs `ffprobe` on a temporary signed URL and stores width, height, duration and codec.
-2. The video is **rejected** (with a reason, and the file is deleted) when it is not H.264/HEVC, not vertical, not close to 9:16, or not 3–180 s long.
-3. If the container is not MP4, the codec is not H.264, the audio is not AAC, or the frame rate is above 60 fps, **`TranscodeVideo`** re-encodes it (libx264 + AAC, `faststart`, max 60 fps) and replaces the file.
+2. The video is **rejected** (with a reason, and the file is deleted) when it is not H.264/HEVC, not vertical, not close to 9:16, or not between 3 s and the longest platform limit (15 min). Each platform's own limit is checked in the composer.
+3. If the container is not MP4, the codec is not H.264, the audio is not AAC, or the frame rate is above 60 fps, **`TranscodeVideo`** re-encodes it (libx264 + AAC, `faststart`, max 60 fps) and replaces the file. Videos that are not exactly 9:16 (or wider than 1080 px) are letterboxed to 1080×1920.
 4. The video becomes **ready**. Only ready videos can be posted.
 
 ### 3. Composing a post
@@ -118,14 +120,14 @@ Retries: transient errors (5xx, rate limits) back off and retry. Permanent error
 
 ## Platform details
 
-| Platform            | Connect                                                                            | How it publishes                                                                 | Video                              | Caption            | Daily cap (default)                                 | Token                                |
-| ------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ---------------------------------- | ------------------ | --------------------------------------------------- | ------------------------------------ |
-| **YouTube Shorts**  | Google OAuth (`youtube.upload`, `youtube.readonly`)                                | Resumable upload to `videos.insert`, then poll `uploadStatus`                    | ≤ 180 s                            | 5000 (+ title)     | 6 (project quota: ~1600 units/upload of 10,000/day) | Refresh token                        |
-| **Instagram Reels** | Instagram Login (professional account)                                             | `REELS` container from URL → poll → `media_publish`                              | ≤ 900 s                            | 2200               | 50                                                  | 60 days, refreshed before publishing |
-| **Facebook Reels**  | Facebook Login → Page                                                              | `video_reels` start → upload by `file_url` → finish → poll                       | ≤ 90 s                             | 5000               | 30                                                  | Page token, no expiry                |
-| **TikTok**          | TikTok Login Kit (`user.info.basic`, `video.upload`, + `video.publish` for direct) | `FILE_UPLOAD` in 10 MB chunks; **inbox** (draft) or **direct** post; poll status | ≤ 600 s (or the creator's own max) | 2200 (direct only) | 5                                                   | Rotating refresh token               |
-| **Threads**         | Threads OAuth (`threads_basic`, `threads_content_publish`)                         | Video container from URL → poll → publish                                        | ≤ 300 s                            | 500                | 200                                                 | Long-lived, refreshed                |
-| **LinkedIn**        | OpenID Connect (`openid`, `profile`, `w_member_social`)                            | Videos API initialize → PUT parts → finalize → poll → Posts API                  | ≤ 600 s                            | 3000               | 50                                                  | 60 days, **no refresh** → reconnect  |
+| Platform            | Connect                                                                            | How it publishes                                                                 | Video                              | Caption            | Daily cap (default)                                  | Token                                |
+| ------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ---------------------------------- | ------------------ | ---------------------------------------------------- | ------------------------------------ |
+| **YouTube Shorts**  | Google OAuth (`youtube.upload`, `youtube.readonly`)                                | Resumable upload to `videos.insert`, then poll `uploadStatus`                    | ≤ 180 s                            | 5000 (+ title)     | 10 per channel (+ 100 uploads/day for the whole app) | Refresh token                        |
+| **Instagram Reels** | Instagram Login (professional account)                                             | `REELS` container from URL → poll → `media_publish`                              | ≤ 900 s                            | 2200               | 50                                                   | 60 days, refreshed before publishing |
+| **Facebook Reels**  | Facebook Login → Page                                                              | `video_reels` start → upload by `file_url` → finish → poll                       | ≤ 90 s                             | 5000               | 30                                                   | Page token, no expiry                |
+| **TikTok**          | TikTok Login Kit (`user.info.basic`, `video.upload`, + `video.publish` for direct) | `FILE_UPLOAD` in 10 MB chunks; **inbox** (draft) or **direct** post; poll status | ≤ 600 s (or the creator's own max) | 2200 (direct only) | 15 direct, 5 inbox                                   | Rotating refresh token               |
+| **Threads**         | Threads OAuth (`threads_basic`, `threads_content_publish`)                         | Video container from URL → poll → publish                                        | ≤ 300 s                            | 500                | 200                                                  | Long-lived, refreshed                |
+| **LinkedIn**        | OpenID Connect (`openid`, `profile`, `w_member_social`)                            | Videos API initialize → PUT parts → finalize → poll → Posts API                  | ≤ 600 s                            | 3000               | 50                                                   | 60 days, **no refresh** → reconnect  |
 
 ### TikTok: inbox vs direct post
 
@@ -202,6 +204,7 @@ Set `APP_URL` and every `*_REDIRECT_URI` to the ngrok domain, and register the s
 | `THREADS_CLIENT_ID/SECRET/REDIRECT_URI`                                | Threads                                                                 |
 | `LINKEDIN_CLIENT_ID/SECRET/REDIRECT_URI`, `LINKEDIN_API_VERSION`       | LinkedIn (`YYYYMM` version header)                                      |
 | `PUBLISHING_LIMIT_<PLATFORM>`                                          | Override the daily caps in `config/publishing.php`                      |
+| `PUBLISHING_PROJECT_LIMIT_YOUTUBE`                                     | YouTube uploads per Pacific day for the whole app (default 100)         |
 
 After changing `.env`, run `php artisan config:clear` and restart `composer dev`. Horizon workers keep old config and code in memory.
 
@@ -275,7 +278,7 @@ Everything works for **you** (as app admin/tester) without reviews. To let **oth
 | 1    | **OAuth app verification** (sensitive scope `youtube.upload`): verified domain in Search Console, privacy policy, demo video, scope justification | Google Cloud → OAuth consent screen shows "Verified"; the "unverified app" warning disappears |
 | 2    | Switch the publishing status from Testing to **In production**                                                                                    | Refresh tokens no longer expire after 7 days                                                  |
 | 3    | **YouTube API Services audit** (compliance audit form) so uploads are no longer locked to private                                                 | A test upload with privacy _public_ stays public. Before the audit it is forced to private    |
-| 4    | Optional quota increase (the default 10,000 units/day ≈ 6 uploads)                                                                                | Google Cloud → APIs → YouTube Data API → Quotas                                               |
+| 4    | Optional quota increase (the default is 100 video uploads per project per day)                                                                    | Google Cloud → APIs → YouTube Data API → Quotas                                               |
 
 ### TikTok
 
@@ -321,10 +324,10 @@ Everything works for **you** (as app admin/tester) without reviews. To let **oth
 ## Testing and code quality
 
 ```bash
-php artisan test --compact               # Pest suite (~270 tests)
+php artisan test --compact               # Pest suite (~380 tests)
 composer test                            # Pint check + Larastan + Pest
 vendor/bin/pint --dirty --format agent   # format changed PHP
-npm run types:check                      # TypeScript (3 known errors in generated RedirectController.ts)
+npm run types:check                      # TypeScript
 npx vp check --fix resources/js          # JS/TS lint+format (do not use npm run check:fix: it touches docs)
 npm run build
 ```
@@ -346,7 +349,7 @@ npm run build
 | TikTok "too many drafts waiting"                       | More than 5 pending inbox shares. Post or delete them in the TikTok app                                     |
 | TikTok direct post rejected for public account         | Unaudited app: make the TikTok account private and use "Only me"                                            |
 | YouTube video private even if public chosen            | Unaudited Google project. Complete the YouTube API audit                                                    |
-| YouTube `quotaExceeded`                                | Daily project quota used up. Wait until midnight Pacific time or request more quota                         |
+| YouTube `quotaExceeded`                                | Project quota used up. The publication goes back to pending and is retried after midnight Pacific time      |
 
 ---
 
@@ -376,13 +379,10 @@ routes/console.php    scheduler (publish-due every minute, prune daily, Horizon 
 **Owner / platform side**
 
 1. Threads: add the Threads use case to the Meta app, then App Review. LinkedIn: create the app and fill in the credentials.
-2. Add the ngrok origin to the R2 CORS policy for local uploads. Make sure no lifecycle rule deletes `videos/`.
-3. Decide on **X** (paid API tier) and **Snapchat Spotlight** (partner allowlist).
+2. Decide on **X** (paid API tier) and **Snapchat Spotlight** (partner allowlist).
 
 **Code (optional improvements)**
 
-- Show TikTok inbox uploads as "Sent to TikTok inbox: finish in the app" instead of "Published".
-- Per-platform probe rules (the probe currently uses the YouTube 180 s maximum for every platform).
 - Reverb (WebSockets) instead of polling for live status.
 - R2 lifecycle rule only for unconfirmed uploads (`videos/` objects without a Video row).
 - Posting to LinkedIn company Pages, YouTube playlists and thumbnails, first comment, analytics.
