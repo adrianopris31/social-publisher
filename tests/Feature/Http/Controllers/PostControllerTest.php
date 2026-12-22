@@ -302,7 +302,7 @@ describe('store', function () {
         $response = $this->actingAs($user)
             ->post(route('posts.store'), [
                 'video_id' => $video->id,
-                'publications' => [['social_account_id' => composerAccount($user, $platform)->id]],
+                'publications' => [['social_account_id' => composerAccount($user, $platform)->id, 'title' => 'My Short']],
             ]);
 
         $isRejected
@@ -312,6 +312,19 @@ describe('store', function () {
         'instagram is capped at 300 MB' => [Platform::Instagram, true],
         'youtube has no lower cap' => [Platform::YouTube, false],
     ]);
+
+    test('it requires a title for youtube', function () {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)
+            ->post(route('posts.store'), [
+                'video_id' => readyVideo($user)->id,
+                'publications' => [['social_account_id' => composerAccount($user, Platform::YouTube)->id, 'title' => ' ']],
+            ])
+            ->assertSessionHasErrors(['publications.0.title' => 'Write a title for YouTube, or a caption to take it from.']);
+
+        expect(Post::count())->toBe(0);
+    });
 
     test('it ignores the caption length for tiktok inbox uploads', function () {
         $user = User::factory()->create();
@@ -387,7 +400,7 @@ describe('store', function () {
         $this->actingAs($user)
             ->post(route('posts.store'), [
                 'video_id' => readyVideo($user)->id,
-                'publications' => [['social_account_id' => $account->id]],
+                'publications' => [['social_account_id' => $account->id, 'title' => 'My Short']],
                 'publish_at' => '2031-01-15T09:00:00Z',
             ])
             ->assertSessionHasNoErrors();
@@ -402,7 +415,7 @@ describe('store', function () {
         $this->actingAs($user)
             ->post(route('posts.store'), [
                 'video_id' => readyVideo($user)->id,
-                'publications' => [['social_account_id' => $account->id]],
+                'publications' => [['social_account_id' => $account->id, 'title' => 'My Short']],
             ])
             ->assertSessionHasNoErrors();
     });

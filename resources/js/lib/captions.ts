@@ -24,6 +24,33 @@ export function appendToCaption(
     return `${trimmed}${separator === 'line' ? '\n' : '\n\n'}${text}`;
 }
 
+/** YouTube's limit for video titles. */
+export const maxTitleLength = 100;
+
+/** The first caption line with text besides hashtags, cut at a word to fit a YouTube title. */
+export function titleFromCaption(caption: string): string {
+    const title =
+        caption
+            .split('\n')
+            .map((line) =>
+                line
+                    .replace(hashtagPattern, '')
+                    .replace(/[<>]/g, '')
+                    .replace(/\s+/g, ' ')
+                    .trim(),
+            )
+            .find((line) => /[\p{L}\p{N}]/u.test(line)) ?? '';
+
+    if (title.length <= maxTitleLength) {
+        return title;
+    }
+
+    const cut = title.slice(0, maxTitleLength + 1);
+    const lastSpace = cut.lastIndexOf(' ');
+
+    return cut.slice(0, lastSpace > 0 ? lastSpace : maxTitleLength);
+}
+
 /** Splits a caption into plain text and hashtags, so previews can highlight the tags. */
 export function splitHashtags(
     caption: string,

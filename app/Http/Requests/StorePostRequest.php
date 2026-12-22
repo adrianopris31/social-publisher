@@ -162,6 +162,10 @@ class StorePostRequest extends FormRequest
             $validator->errors()->add("{$field}.social_account_id", "Reconnect {$account->display_name} before publishing to it.");
         }
 
+        if ($platform === Platform::YouTube && blank(data_get($publication, 'title'))) {
+            $validator->errors()->add("{$field}.title", 'Write a title for YouTube, or a caption to take it from.');
+        }
+
         $caption = (string) (data_get($publication, 'caption') ?: $this->input('caption', ''));
         $isTikTokDirect = $platform === Platform::TikTok && data_get($publication, 'settings.mode') === 'direct';
 

@@ -31,7 +31,12 @@ import { TikTokDirectPostFields } from '@/components/tiktok-direct-post-fields';
 import type { TikTokDirectSettings } from '@/components/tiktok-direct-post-fields';
 import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { appendToCaption, countHashtags } from '@/lib/captions';
+import {
+    appendToCaption,
+    countHashtags,
+    maxTitleLength,
+    titleFromCaption,
+} from '@/lib/captions';
 import { cn } from '@/lib/utils';
 import { formatDuration, formatFileSize } from '@/lib/platforms';
 import { create, store, update } from '@/routes/posts';
@@ -128,6 +133,26 @@ function newPublication(account: ComposerAccount): PublicationInput {
     };
 }
 
+function isTooLongFor(
+    video: ComposerVideo | undefined,
+    limits: PlatformLimits,
+): boolean {
+    return (
+        video?.duration_ms != null && video.duration_ms > limits.max_duration_ms
+    );
+}
+
+function isTooLargeFor(
+    video: ComposerVideo | undefined,
+    limits: PlatformLimits,
+): boolean {
+    return (
+        video != null &&
+        limits.max_file_size_bytes !== null &&
+        video.size_bytes > limits.max_file_size_bytes
+    );
+}
+
 /** Hashtag sets go on their own line at the end; caption templates become a new paragraph. */
 function insertTemplate(caption: string, template: CaptionTemplate): string {
     return appendToCaption(
@@ -159,11 +184,38 @@ export default function CreatePost({
         videos[0]?.id ??
         null;
 
+    const limitsByPlatform = Object.fromEntries(
+        platforms.map((platform) => [platform.value, platform]),
+    ) as Record<Platform, PlatformLimits>;
+
+    function canPublish(
+        account: ComposerAccount,
+        candidate: ComposerVideo | undefined,
+    ): boolean {
+        const limits = limitsByPlatform[account.platform];
+
+        return (
+            !account.needs_reconnection &&
+            !isTooLongFor(candidate, limits) &&
+            !isTooLargeFor(candidate, limits)
+        );
+    }
+
     const form = useForm<PostForm>({
         video_id: initialVideoId,
         caption: post?.caption ?? '',
         publish_at: null,
-        publications: post?.publications ?? [],
+        // A new post starts with every account that can publish the video.
+        publications:
+            post?.publications ??
+            accounts
+                .filter((account) =>
+                    canPublish(
+                        account,
+                        videos.find((video) => video.id === initialVideoId),
+                    ),
+                )
+                .map(newPublication),
     });
 
     const [timing, setTiming] = useState<'now' | 'schedule'>(
@@ -181,25 +233,30 @@ export default function CreatePost({
     const video = videos.find(
         (candidate) => candidate.id === form.data.video_id,
     );
-    const limitsByPlatform = Object.fromEntries(
-        platforms.map((platform) => [platform.value, platform]),
-    ) as Record<Platform, PlatformLimits>;
 
-    function tooLongFor(platform: Platform): boolean {
-        return (
-            video?.duration_ms != null &&
-            video.duration_ms > limitsByPlatform[platform].max_duration_ms
-        );
-    }
+    /** Drops accounts that cannot take the new video; a new post also picks the ones it unblocks. */
+    function changeVideo(videoId: number) {
+        const nextVideo = videos.find((candidate) => candidate.id === videoId);
+        const kept = form.data.publications.filter((publication) => {
+            const account = accounts.find(
+                (candidate) => candidate.id === publication.social_account_id,
+            );
 
-    function tooLargeFor(platform: Platform): boolean {
-        const maxFileSizeBytes = limitsByPlatform[platform].max_file_size_bytes;
+            return account !== undefined && canPublish(account, nextVideo);
+        });
+        const unblocked = post
+            ? []
+            : accounts.filter(
+                  (account) =>
+                      !canPublish(account, video) &&
+                      canPublish(account, nextVideo),
+              );
 
-        return (
-            video != null &&
-            maxFileSizeBytes !== null &&
-            video.size_bytes > maxFileSizeBytes
-        );
+        form.setData({
+            ...form.data,
+            video_id: videoId,
+            publications: [...kept, ...unblocked.map(newPublication)],
+        });
     }
 
     function toggleAccount(account: ComposerAccount, checked: boolean) {
@@ -233,6 +290,12 @@ export default function CreatePost({
 
         form.transform((data) => ({
             ...data,
+            publications: data.publications.map((publication) => ({
+                ...publication,
+                title:
+                    publication.title.trim() ||
+                    titleFromCaption(publication.caption || data.caption),
+            })),
             publish_at:
                 timing === 'schedule' && scheduledLocal
                     ? new Date(scheduledLocal).toISOString()
@@ -326,7 +389,7 @@ export default function CreatePost({
                         <Select
                             value={form.data.video_id?.toString() ?? ''}
                             onValueChange={(value) =>
-                                form.setData('video_id', Number(value))
+                                changeVideo(Number(value))
                             }
                         >
                             <SelectTrigger className="w-full">
@@ -416,8 +479,14 @@ export default function CreatePost({
                                     key={account.id}
                                     account={account}
                                     limits={limitsByPlatform[account.platform]}
-                                    isTooLong={tooLongFor(account.platform)}
-                                    isTooLarge={tooLargeFor(account.platform)}
+                                    isTooLong={isTooLongFor(
+                                        video,
+                                        limitsByPlatform[account.platform],
+                                    )}
+                                    isTooLarge={isTooLargeFor(
+                                        video,
+                                        limitsByPlatform[account.platform],
+                                    )}
                                     videoDurationMs={video?.duration_ms ?? null}
                                     publication={
                                         index >= 0
@@ -427,10 +496,6 @@ export default function CreatePost({
                                     errorPrefix={`publications.${index}`}
                                     errors={errors}
                                     defaultCaption={form.data.caption}
-                                    fallbackTitle={video?.original_filename.replace(
-                                        /\.[^.]+$/,
-                                        '',
-                                    )}
                                     privacyOptions={privacyOptions}
                                     captionTemplates={captionTemplates}
                                     isChecked={selectedIds.has(account.id)}
@@ -606,7 +671,6 @@ function AccountOption({
     errorPrefix,
     errors,
     defaultCaption,
-    fallbackTitle,
     privacyOptions,
     captionTemplates,
     isChecked,
@@ -622,7 +686,6 @@ function AccountOption({
     errorPrefix: string;
     errors: Record<string, string | undefined>;
     defaultCaption: string;
-    fallbackTitle: string | undefined;
     privacyOptions: string[];
     captionTemplates: CaptionTemplate[];
     isChecked: boolean;
@@ -713,12 +776,19 @@ function AccountOption({
                                 <Input
                                     id={`${checkboxId}-title`}
                                     value={publication.title}
-                                    maxLength={100}
-                                    placeholder={fallbackTitle}
+                                    maxLength={maxTitleLength}
+                                    placeholder={
+                                        titleFromCaption(effectiveCaption) ||
+                                        'Write a title…'
+                                    }
                                     onChange={(event) =>
                                         onChange({ title: event.target.value })
                                     }
                                 />
+                                <p className="text-xs text-muted-foreground">
+                                    Left empty, the first line of the caption
+                                    becomes the title.
+                                </p>
                                 <InputError
                                     message={errors[`${errorPrefix}.title`]}
                                 />
