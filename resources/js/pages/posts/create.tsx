@@ -767,10 +767,6 @@ function AccountOption({
                                     Made for kids
                                 </label>
                             </div>
-                            <p className="text-xs text-muted-foreground">
-                                Until the Google project passes its audit,
-                                YouTube keeps API uploads private.
-                            </p>
                         </>
                     )}
 
