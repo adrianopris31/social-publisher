@@ -28,7 +28,9 @@ class SocialAccountFactory extends Factory
             'access_token' => fake()->sha256(),
             'refresh_token' => fake()->sha256(),
             'token_expires_at' => now()->addHour(),
-            'scopes' => null,
+            'scopes' => fn (array $attributes) => $attributes['platform'] === Platform::Instagram
+                ? ['instagram_business_basic', 'instagram_business_content_publish']
+                : null,
         ];
     }
 
